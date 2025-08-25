@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Video with Watermark</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      background: #f9f9f9;
+      height: 100vh;
+      margin: 0;
+      padding: 40px;
+    }
+
+    #videoContainer {
+      margin: 20px auto 10px auto;
+      display: inline-block;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #000;
+      position: relative;
+      width: 480px;
+      height: 270px;
+    }
+
+    iframe {
+      display: block;
+      border: none;
+      width: 100%;
+      height: 100%;
+    }
+
+    #fullscreenBtn, #copyBtn {
+      margin: 10px 5px;
+      padding: 10px 20px;
+      font-size: 16px;
+      cursor: pointer;
+      border: none;
+      background-color: #007bff;
+      color: white;
+      border-radius: 5px;
+      user-select: none;
+    }
+
+    #fullscreenBtn:hover, #copyBtn:hover {
+      background-color: #0056b3;
+    }
+
+    .watermark {
+      position: absolute;
+      font-size: 24px;
+      color: rgba(255, 255, 255, 0.25);
+      font-weight: bold;
+      user-select: none;
+      pointer-events: none;
+      transition: all 0.7s ease;
+      opacity: 0.8;
+      padding: 3px 8px;
+      background: rgba(0, 0, 0, 0.2);
+      border-radius: 4px;
+      backdrop-filter: blur(2px);
+      white-space: nowrap;
+      z-index: 10;
+      top: 10px;
+      left: 10px;
+    }
+  </style>
+</head>
+<body>
+
+<h2>Verifying your device...</h2>
+<div id="message"></div>
+<div id="videoContainer">
+  <p>Please wait...</p>
+</div>
+
+<button id="fullscreenBtn" style="display: none;">Fullscreen</button>
+<button id="copyBtn" style="display: none;">Copy Fingerprint</button>
+
+<script src="https://cdn.jsdelivr.net/npm/@fingerprintjs/fingerprintjs@3/dist/fp.min.js" async onload="initFingerprintJS()"></script>
+
+<script>
+  const EXPIRATION_DAYS = 3650;
+
+  async function getFingerprint() {
+    const fp = await FingerprintJS.load();
+    const result = await fp.get();
+    return result.visitorId;
+  }
+
+  async function initFingerprintJS() {
+    try {
+      const now = new Date();
+      let visitorId = localStorage.getItem('visitorId');
+      let storedDate = localStorage.getItem('visitorDate');
+
+      if (visitorId && storedDate) {
+        const storedTime = new Date(storedDate);
+        const diffDays = (now - storedTime) / (1000 * 3600 * 24);
+        if (diffDays > EXPIRATION_DAYS) {
+          localStorage.removeItem('visitorId');
+          localStorage.removeItem('visitorDate');
+          visitorId = null;
+        }
+      }
+
+      if (!visitorId) {
+        visitorId = await getFingerprint();
+        localStorage.setItem('visitorId', visitorId);
+        localStorage.setItem('visitorDate', now.toISOString());
+      }
+
+      document.getElementById('message').innerText = "Your fingerprint: " + visitorId;
+
+      // زر النسخ
+      const copyBtn = document.getElementById("copyBtn");
+      copyBtn.style.display = "inline-block";
+      copyBtn.onclick = () => {
+        navigator.clipboard.writeText(visitorId).then(() => {
+          alert("Fingerprint copied!");
+        });
+      };
+
+      const sheetUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS0YmxZrmJILZL6qAuCw_eCqtgoOyJkY9rl3xlmT3sgKB6SUAoYB8Ontu3NsmZ8lyjTQe_0igZptUgU/pub?output=csv";
+      const response = await fetch(sheetUrl);
+      const csvText = await response.text();
+
+      // ✅ قراءة العمود الأول فقط
+      const fingerprints = csvText
+        .split(/\r?\n/)
+        .map(line => line.split(",")[0].trim())
+        .filter(id => id !== "");
+
+      const container = document.getElementById("videoContainer");
+      const fullscreenBtn = document.getElementById("fullscreenBtn");
+
+      if (fingerprints.includes(visitorId)) {
+        document.getElementById('message').innerText = "✅ Verification successful. Loading video...";
+
+        container.innerHTML = `
+          <iframe
+            id="videoFrame"
+            src="https://www.dailymotion.com/embed/video/k4aRxoRyfrqNw9Dt0q0?controls=1"
+            allow="autoplay; fullscreen; picture-in-picture"
+            allowfullscreen
+          ></iframe>
+        `;
+
+        const watermark = document.createElement("div");
+        watermark.className = "watermark";
+        watermark.id = "watermark";
+        watermark.textContent = visitorId;
+        container.appendChild(watermark);
+
+        fullscreenBtn.style.display = "inline-block";
+
+        function getRandomPosition() {
+          const padding = 10;
+          const maxX = container.clientWidth - watermark.offsetWidth - padding;
+          const maxY = container.clientHeight - watermark.offsetHeight - padding;
+          const x = Math.floor(Math.random() * maxX) + padding / 2;
+          const y = Math.floor(Math.random() * maxY) + padding / 2;
+          return { x, y };
+        }
+
+        function moveWatermark() {
+          watermark.style.opacity = '0';
+          setTimeout(() => {
+            const pos = getRandomPosition();
+            watermark.style.top = pos.y + 'px';
+            watermark.style.left = pos.x + 'px';
+            watermark.style.opacity = '1';
+          }, 500);
+        }
+
+        moveWatermark();
+        setInterval(moveWatermark, 4000);
+
+        fullscreenBtn.onclick = () => {
+          if (container.requestFullscreen) {
+            container.requestFullscreen();
+          } else if (container.webkitRequestFullscreen) {
+            container.webkitRequestFullscreen();
+          } else if (container.msRequestFullscreen) {
+            container.msRequestFullscreen();
+          }
+        };
+
+      } else {
+        container.innerHTML = `<p style="color:red;">❌ Your device is not authorized to view this content.</p>`;
+        fullscreenBtn.style.display = "none";
+        copyBtn.style.display = "none";
+      }
+    } catch (error) {
+      console.error("Error:", error);
+      document.getElementById("videoContainer").innerHTML = "<p>⚠️ An error occurred during verification.</p>";
+      document.getElementById("fullscreenBtn").style.display = "none";
+      document.getElementById("copyBtn").style.display = "none";
+    }
+  }
+</script>
+
+</body>
+</html>
